@@ -11,7 +11,8 @@ public class Visual implements ClientModInitializer {
   public static boolean fps = true;
   @Override public void onInitializeClient() {
     KeyBinding key = KeyBindingHelper.registerKeyBinding(
-        new KeyBinding("flouzvisual menu", GLFW.GLFW_KEY_RIGHT_SHIFT, KeyBinding.Category.MISC));
+        new KeyBinding("flouzvisual open", GLFW.GLFW_KEY_K, KeyBinding.Category.MISC));
+    
     ClientTickEvents.END_CLIENT_TICK.register(c -> {
       while (key.wasPressed()) c.setScreen(new Menu());
     });
