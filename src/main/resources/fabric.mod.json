@@ -1,2 +1,2 @@
 {"schemaVersion":1,"id":"flouzvisual","version":"0.1.0","name":"flouzvisual","environment":"client",
-"entrypoints":{"client":["flouz.Visual"]},"depends":{"minecraft":"1.21.11","fabric-api":"*"}}
+"mixins":["flouz.mixins.json"],"entrypoints":{"client":["flouz.Visual"]},"depends":{"minecraft":"1.21.11","fabric-api":"*"}}
