@@ -1,4 +1,5 @@
 package flouz;
+import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.List;
 import net.fabricmc.api.ClientModInitializer;
@@ -10,139 +11,210 @@ import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.ChatScreen;
 import net.minecraft.client.gui.screen.ingame.InventoryScreen;
 import net.minecraft.client.option.KeyBinding;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.EquipmentSlot;
-import net.minecraft.entity.TntEntity;
+import net.minecraft.entity.*;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.math.Vec3d;
 import org.lwjgl.glfw.GLFW;
+import static flouz.Ui.*;
 public class Visual implements ClientModInitializer {
-  public static final String[] NAMES = {"Панель", "Координаты", "Броня", "Клавиши", "Таймер TNT", "Метки", "Игрок", "Инвентарь", "Своя рука"};
-  public static final boolean[] ON = {true, true, true, true, true, true, true, true, false};
-  public static final String[] SWINGS = {"Обычный", "Крутой", "Толчок", "Волчок"};
-  public static int swing = 0;
-  public static final int[] HAND = {0, 0, 0, 100};
-  // позиции: панель, xyz, броня, клавиши, игрок, инвентарь
-  static final int[][] POS = {{8, 8}, {8, 300}, {8, 200}, {300, 200}, {8, 40}, {300, 40}};
-  static final int[][] SIZE = {{220, 14}, {110, 14}, {50, 68}, {48, 32}, {60, 80}, {146, 56}};
-  static final int[] SHOW = {0, 1, 2, 3, 6, 7};
-  private static int grabbed = -1, gx, gy;
-  public static final List<Vec3d> MARKS = new ArrayList<>();
-  static final int ACCENT = 0xFF9B6BFF, WHITE = 0xFFFFFFFF, BACK = 0xC0101018;
+  static Object[] s(String n, int v, int min, int max) { return new Object[] {n, v, min, max}; }
+  static final Mod BAR = new Mod(1, "Панель", "Ник, FPS и пинг сверху", true, 200, 6, 240, 18);
+  static final Mod TARGET = new Mod(1, "Карточка игрока", "Голова, ник и здоровье", true, 260, 230, 120, 30);
+  static final Mod ARMOR = new Mod(1, "Броня", "Броня и её прочность", true, 400, 300, 88, 26);
+  static final Mod INV = new Mod(1, "Инвентарь", "Твой инвентарь на экране", true, 470, 250, 164, 56);
+  static final Mod POTIONS = new Mod(1, "Зелья", "Эффекты и время", true, 530, 40, 100, 40);
+  static final Mod COOL = new Mod(1, "Кулдауны", "Перезарядка предметов", true, 8, 130, 100, 40);
+  static final Mod INFO = new Mod(1, "Инфо", "Координаты, скорость, время", true, 8, 340, 190, 16);
+  static final Mod KEYS = new Mod(1, "Клавиши", "WASD и мышь", true, 8, 60, 52, 52);
+  static final Mod WARN = new Mod(2, "Броня на исходе", "Предупреждение о прочности", true, 0, 0, 0, 0, s("Порог %", 20, 5, 90));
+  static final Mod TNT = new Mod(2, "Таймер TNT", "Секунды до взрыва", true, 0, 0, 0, 0);
+  static final Mod MARK = new Mod(2, "Метки", "Точки по координатам", true, 0, 0, 0, 0);
+  public static final Mod HAND = new Mod(0, "Своя рука", "Положение и удары", false, 0, 0, 0, 0,
+      s("Вправо", 0, -20, 20), s("Вверх", 0, -20, 20), s("Ближе", 0, -20, 20), s("Размер %", 100, 20, 200), s("Удар", 0, 0, 3));
+  static final Mod CROSS = new Mod(0, "Прицел", "Свой прицел", false, 0, 0, 0, 0, s("Размер", 4, 1, 12), s("Отступ", 2, 0, 8));
+  static final Mod HURT = new Mod(0, "Мало HP", "Красные края экрана", true, 0, 0, 0, 0, s("При HP", 8, 2, 18));
+  static final Mod THEME = new Mod(0, "Тема", "Цвет клиента", true, 0, 0, 0, 0, s("Цвет", 0, 0, 3));
+  static final Mod[] MODS = {HAND, CROSS, HURT, THEME, BAR, TARGET, ARMOR, INV, POTIONS, COOL, INFO, KEYS, WARN, TNT, MARK};
+  static final List<Vec3d> MARKS = new ArrayList<>();
+  private static Mod grabbed;
+  private static int gx, gy;
   @Override public void onInitializeClient() {
+    Config.load();
     KeyBinding key = KeyBindingHelper.registerKeyBinding(
         new KeyBinding("flouzvisual open", GLFW.GLFW_KEY_K, KeyBinding.Category.MISC));
-    Config.load();
-    ClientTickEvents.END_CLIENT_TICK.register(c -> {
-      while (key.wasPressed()) c.setScreen(new Menu());
-    });
-    HudElementRegistry.addLast(Identifier.of("flouzvisual", "hud"),
-        (context, tick) -> draw(context, tick.getTickProgress(false)));
+    ClientTickEvents.END_CLIENT_TICK.register(c -> { while (key.wasPressed()) c.setScreen(new Menu()); });
+    HudElementRegistry.addLast(Identifier.of("flouzvisual", "hud"), (d, tick) -> draw(d, tick.getTickProgress(false)));
   }
-  static void box(DrawContext d, String s, int x, int y, int color) {
-    var font = MinecraftClient.getInstance().textRenderer;
-    d.fill(x - 4, y - 3, x + font.getWidth(s) + 4, y + 11, BACK);
-    d.drawTextWithShadow(font, s, x, y, color);
+  static void panel(DrawContext d, int x, int y, int w, int h) { round(d, x, y, w, h, 5, PANEL); }
+  static int list(DrawContext d, Mod m, String title) {
+    panel(d, m.x, m.y, m.w, m.h);
+    text(d, title, m.x + 8, m.y + 5, WHITE);
+    d.fill(m.x + m.w - 12, m.y + 6, m.x + m.w - 7, m.y + 11, accent());
+    return m.y + 19;
   }
   static void draw(DrawContext d, float delta) {
     MinecraftClient c = MinecraftClient.getInstance();
-    if (c.player == null || c.world == null || c.options.hudHidden) return;
+    var p = c.player;
+    if (p == null || c.world == null || c.options.hudHidden) return;
     int w = d.getScaledWindowWidth(), h = d.getScaledWindowHeight();
     drag(c, w, h);
-    if (ON[0]) {
-      var entry = c.getNetworkHandler() == null ? null : c.getNetworkHandler().getPlayerListEntry(c.player.getUuid());
-      box(d, "flouzvisual | " + c.getSession().getUsername() + " | " + c.getCurrentFps() + " fps | "
-          + (entry == null ? 0 : entry.getLatency()) + " ping", POS[0][0] + 4, POS[0][1] + 3, ACCENT);
+    if (HURT.on && p.getHealth() <= HURT.val[0]) for (int i = 0; i < 12; i++) {
+      int col = ((60 - i * 5) << 24) | 0xFF2030;
+      d.fill(i * 3, 0, i * 3 + 3, h, col);
+      d.fill(w - i * 3 - 3, 0, w - i * 3, h, col);
     }
-    if (ON[1]) box(d, "XYZ: " + c.player.getBlockX() + " " + c.player.getBlockY() + " " + c.player.getBlockZ(), POS[1][0] + 4, POS[1][1] + 3, WHITE);
-    if (ON[2]) {
-      int y = POS[2][1];
-      for (EquipmentSlot slot : new EquipmentSlot[] {EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET}) {
-        ItemStack s = c.player.getEquippedStack(slot);
-        if (!s.isEmpty()) {
-          d.drawItem(s, POS[2][0], y);
-          if (s.isDamageable()) box(d, String.valueOf(s.getMaxDamage() - s.getDamage()), POS[2][0] + 22, y + 4, WHITE);
+    if (BAR.on) {
+      var e = c.getNetworkHandler() == null ? null : c.getNetworkHandler().getPlayerListEntry(p.getUuid());
+      String[] parts = {"flouzvisual", c.getSession().getUsername(), c.getCurrentFps() + " fps", (e == null ? 0 : e.getLatency()) + " ping"};
+      int total = 14;
+      for (String s : parts) total += width(s) + 16;
+      panel(d, BAR.x, BAR.y, total, 18);
+      int x = BAR.x + 8;
+      for (int i = 0; i < 4; i++) {
+        round(d, x, BAR.y + 6, 6, 6, 3, accent());
+        text(d, parts[i], x + 9, BAR.y + 5, i < 2 ? WHITE : GRAY);
+        x += width(parts[i]) + 18;
+        if (i < 3) d.fill(x - 5, BAR.y + 5, x - 4, BAR.y + 13, LINE);
+      }
+    }
+    if (TARGET.on) {
+      LivingEntity t = c.targetedEntity instanceof LivingEntity l ? l : p;
+      int x = TARGET.x, y = TARGET.y;
+      panel(d, x, y, 120, 30);
+      InventoryScreen.drawEntity(d, x + 5, y + 5, x + 25, y + 25, 34, 0.68f, x + 15, y + 15, t);
+      String name = t.getName().getString();
+      d.enableScissor(x + 30, y, x + 92, y + 30);
+      text(d, name, x + 31, y + 6, WHITE);
+      d.disableScissor();
+      float part = Math.min(1, t.getHealth() / t.getMaxHealth());
+      round(d, x + 31, y + 20, 60, 4, 2, LINE);
+      round(d, x + 31, y + 20, Math.max(4, (int) (60 * part)), 4, 2, accent());
+      d.fill(x + 96, y + 7, x + 97, y + 23, LINE);
+      text(d, String.valueOf((int) Math.ceil(t.getHealth())), x + 101, y + 11, accent());
+    }
+    int i = 0;
+    boolean low = false;
+    if (ARMOR.on) panel(d, ARMOR.x, ARMOR.y, 88, 26);
+    for (EquipmentSlot slot : new EquipmentSlot[] {EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET}) {
+      ItemStack s = p.getEquippedStack(slot);
+      float part = s.isDamageable() ? 1f - (float) s.getDamage() / s.getMaxDamage() : 1;
+      if (s.isDamageable() && part * 100 < WARN.val[0]) low = true;
+      if (ARMOR.on && !s.isEmpty()) {
+        int x = ARMOR.x + 5 + i * 20;
+        d.drawItem(s, x, ARMOR.y + 3);
+        round(d, x + 1, ARMOR.y + 21, Math.max(2, (int) (14 * part)), 2, 1, part > 0.5f ? 0xFF4CE06A : part > 0.2f ? 0xFFFFC940 : 0xFFFF4040);
+      }
+      i++;
+    }
+    if (WARN.on && low) {
+      String s = "Броня на исходе!";
+      panel(d, w / 2 - width(s) / 2 - 8, h / 2 + 30, width(s) + 16, 17);
+      text(d, s, w / 2 - width(s) / 2, h / 2 + 34, accent());
+    }
+    if (INV.on) {
+      panel(d, INV.x, INV.y, 164, 56);
+      for (int k = 1; k < 9; k++) d.fill(INV.x + 1 + k * 18, INV.y + 4, INV.x + 2 + k * 18, INV.y + 52, 0x18FFFFFF);
+      for (int k = 0; k < 27; k++) {
+        ItemStack s = p.getInventory().getStack(k + 9);
+        int x = INV.x + 3 + (k % 9) * 18, y = INV.y + 3 + (k / 9) * 17;
+        d.drawItem(s, x, y);
+        d.drawStackOverlay(c.textRenderer, s, x, y);
+      }
+    }
+    if (POTIONS.on && !p.getStatusEffects().isEmpty()) {
+      int count = p.getStatusEffects().size();
+      panel(d, POTIONS.x, POTIONS.y, 100, 20 + count * 12);
+      text(d, "Зелья", POTIONS.x + 8, POTIONS.y + 5, WHITE);
+      int y = POTIONS.y + 19;
+      for (var e : p.getStatusEffects()) {
+        int sec = e.getDuration() / 20;
+        String time = e.isInfinite() ? "∞" : sec / 60 + ":" + String.format("%02d", sec % 60);
+        text(d, e.getEffectType().value().getName().getString() + " " + (e.getAmplifier() + 1), POTIONS.x + 8, y, GRAY);
+        text(d, time, POTIONS.x + 92 - width(time), y, accent());
+        y += 12;
+      }
+    }
+    if (COOL.on) {
+      int y = list(d, COOL, "Кулдауны");
+      List<net.minecraft.item.Item> seen = new ArrayList<>();
+      for (int k = 0; k < 36 && seen.size() < 1; k++) {
+        ItemStack s = p.getInventory().getStack(k);
+        float left = s.isEmpty() ? 0 : p.getItemCooldownManager().getCooldownProgress(s, delta);
+        if (left > 0) {
+          seen.add(s.getItem());
+          d.drawItem(s, COOL.x + 6, y);
+          text(d, (int) (left * 100) + "%", COOL.x + 28, y + 4, accent());
         }
-        y += 17;
       }
+      if (seen.isEmpty()) text(d, "пусто", COOL.x + 8, y + 3, GRAY);
     }
-    if (ON[3]) {
+    if (INFO.on) {
+      double speed = Math.hypot(p.getX() - p.lastX, p.getZ() - p.lastZ) * 20;
+      String s = p.getBlockX() + " " + p.getBlockY() + " " + p.getBlockZ() + "  |  " + String.format("%.1f б/с", speed)
+          + "  |  " + String.format("%tR", LocalTime.now());
+      panel(d, INFO.x, INFO.y, width(s) + 16, 16);
+      text(d, s, INFO.x + 8, INFO.y + 4, WHITE);
+    }
+    if (KEYS.on) {
       var o = c.options;
-      int x = POS[3][0], y = POS[3][1];
-      key(d, "W", x + 16, y, o.forwardKey.isPressed());
-      key(d, "A", x, y + 16, o.leftKey.isPressed());
-      key(d, "S", x + 16, y + 16, o.backKey.isPressed());
-      key(d, "D", x + 32, y + 16, o.rightKey.isPressed());
+      key(d, "W", 18, 0, 16, o.forwardKey.isPressed());
+      key(d, "A", 0, 18, 16, o.leftKey.isPressed());
+      key(d, "S", 18, 18, 16, o.backKey.isPressed());
+      key(d, "D", 36, 18, 16, o.rightKey.isPressed());
+      key(d, "ЛКМ", 0, 36, 25, o.attackKey.isPressed());
+      key(d, "ПКМ", 27, 36, 25, o.useKey.isPressed());
     }
-    if (ON[6]) {
-      int x = POS[4][0], y = POS[4][1];
-      d.fill(x, y, x + 60, y + 80, BACK);
-      InventoryScreen.drawEntity(d, x, y, x + 60, y + 68, 28, 0.0625f, x + 30, y + 34, c.player);
-      d.drawTextWithShadow(c.textRenderer, "HP " + (int) Math.ceil(c.player.getHealth()), x + 16, y + 69, ACCENT);
+    if (CROSS.on) {
+      int x = w / 2, y = h / 2, len = CROSS.val[0], gap = CROSS.val[1];
+      d.fill(x - gap - len, y, x - gap, y + 1, accent());
+      d.fill(x + gap + 1, y, x + gap + len + 1, y + 1, accent());
+      d.fill(x, y - gap - len, x + 1, y - gap, accent());
+      d.fill(x, y + gap + 1, x + 1, y + gap + len + 1, accent());
     }
-    if (ON[7]) {
-      int x = POS[5][0], y = POS[5][1];
-      d.fill(x, y, x + 146, y + 56, BACK);
-      for (int i = 0; i < 27; i++) {
-        ItemStack s = c.player.getInventory().getStack(i + 9);
-        int sx = x + 2 + (i % 9) * 16, sy = y + 4 + (i / 9) * 16;
-        d.drawItem(s, sx, sy);
-        d.drawStackOverlay(c.textRenderer, s, sx, sy);
-      }
+    if (TNT.on) for (Entity e : c.world.getEntities()) {
+      if (e instanceof TntEntity tnt && p.canSee(tnt)) label(d, delta, tnt.getLerpedPos(delta).add(0, 1.3, 0),
+          String.format("TNT %.1f", Math.max(0, tnt.getFuse() - delta) / 20f));
     }
-    if (ON[4]) for (Entity e : c.world.getEntities()) {
-      if (e instanceof TntEntity tnt && c.player.canSee(tnt))
-        label(d, delta, tnt.getLerpedPos(delta).add(0, 1.3, 0),
-            String.format("TNT %.1f", Math.max(0, tnt.getFuse() - delta) / 20f), 0xFFFF5555);
-    }
-    if (ON[5]) for (int i = 0; i < MARKS.size(); i++) {
-      Vec3d m = MARKS.get(i);
-      int dist = (int) m.distanceTo(c.player.getCameraPosVec(delta));
-      label(d, delta, m, "◆ Метка " + (i + 1) + " [" + dist + "м]", ACCENT);
+    if (MARK.on) for (int k = 0; k < MARKS.size(); k++) {
+      Vec3d m = MARKS.get(k);
+      label(d, delta, m, "◆ Метка " + (k + 1) + "  " + (int) m.distanceTo(p.getCameraPosVec(delta)) + "м");
     }
   }
-  // перетаскивание мышкой, когда открыт чат (клавиша T)
-  static void drag(MinecraftClient c, int w, int h) {
-    boolean down = c.currentScreen instanceof ChatScreen
-        && GLFW.glfwGetMouseButton(c.getWindow().getHandle(), GLFW.GLFW_MOUSE_BUTTON_LEFT) == GLFW.GLFW_PRESS;
-    if (!down) {
-      if (grabbed >= 0) Config.save();
-      grabbed = -1;
-      return;
-    }
-    int mx = (int) (c.mouse.getX() * w / c.getWindow().getWidth());
-    int my = (int) (c.mouse.getY() * h / c.getWindow().getHeight());
-    if (grabbed < 0) for (int i = 0; i < POS.length; i++) {
-      if (ON[SHOW[i]] && mx >= POS[i][0] && my >= POS[i][1] && mx < POS[i][0] + SIZE[i][0] && my < POS[i][1] + SIZE[i][1]) {
-        grabbed = i;
-        gx = mx - POS[i][0];
-        gy = my - POS[i][1];
-      }
-    }
-    if (grabbed >= 0) {
-      POS[grabbed][0] = Math.max(0, Math.min(w - 20, mx - gx));
-      POS[grabbed][1] = Math.max(0, Math.min(h - 12, my - gy));
-    }
+  static void key(DrawContext d, String s, int dx, int dy, int w, boolean down) {
+    round(d, KEYS.x + dx, KEYS.y + dy, w, 16, 3, down ? accent() : PANEL);
+    text(d, s, KEYS.x + dx + (w - width(s)) / 2, KEYS.y + dy + 4, WHITE);
   }
-  static void key(DrawContext d, String s, int x, int y, boolean down) {
-    d.fill(x, y, x + 14, y + 14, down ? ACCENT : BACK);
-    d.drawTextWithShadow(MinecraftClient.getInstance().textRenderer, s, x + 4, y + 3, WHITE);
-  }
-  // перевод точки мира в точку на экране
-  static void label(DrawContext d, float delta, Vec3d pos, String s, int color) {
+  static void label(DrawContext d, float delta, Vec3d pos, String s) {
     MinecraftClient c = MinecraftClient.getInstance();
     Vec3d r = pos.subtract(c.player.getCameraPosVec(delta));
     double yaw = Math.toRadians(c.player.getYaw(delta)), pitch = Math.toRadians(c.player.getPitch(delta));
-    double side = -r.x * Math.cos(yaw) - r.z * Math.sin(yaw);
-    double flat = -r.x * Math.sin(yaw) + r.z * Math.cos(yaw);
-    double front = flat * Math.cos(pitch) - r.y * Math.sin(pitch);
-    double up = r.y * Math.cos(pitch) + flat * Math.sin(pitch);
+    double side = -r.x * Math.cos(yaw) - r.z * Math.sin(yaw), flat = -r.x * Math.sin(yaw) + r.z * Math.cos(yaw);
+    double front = flat * Math.cos(pitch) - r.y * Math.sin(pitch), up = r.y * Math.cos(pitch) + flat * Math.sin(pitch);
     if (front < 0.1) return;
     int w = d.getScaledWindowWidth(), h = d.getScaledWindowHeight();
     double k = h / 2.0 / Math.tan(Math.toRadians(c.options.getFov().getValue()) / 2);
     int x = (int) (w / 2.0 + side / front * k), y = (int) (h / 2.0 - up / front * k);
     if (x < 0 || x > w || y < 0 || y > h) return;
-    box(d, s, x - c.textRenderer.getWidth(s) / 2, y, color);
+    int tw = width(s);
+    panel(d, x - tw / 2 - 6, y - 8, tw + 12, 16);
+    text(d, s, x - tw / 2, y - 4, accent());
+  }
+  static void drag(MinecraftClient c, int w, int h) {
+    for (Mod m : MODS) if (m.w > 0) {
+      m.x = Math.max(0, Math.min(m.x, w - m.w));
+      m.y = Math.max(0, Math.min(m.y, h - m.h));
+    }
+    if (!(c.currentScreen instanceof ChatScreen)
+        || GLFW.glfwGetMouseButton(c.getWindow().getHandle(), 0) != GLFW.GLFW_PRESS) {
+      if (grabbed != null) Config.save();
+      grabbed = null;
+      return;
+    }
+    int mx = (int) (c.mouse.getX() * w / c.getWindow().getWidth()), my = (int) (c.mouse.getY() * h / c.getWindow().getHeight());
+    if (grabbed == null) for (Mod m : MODS) if (m.on && mx >= m.x && my >= m.y && mx < m.x + m.w && my < m.y + m.h) {
+      grabbed = m; gx = mx - m.x; gy = my - m.y;
+    }
+    if (grabbed != null) { grabbed.x = mx - gx; grabbed.y = my - gy; }
   }
 }

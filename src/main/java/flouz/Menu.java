@@ -1,87 +1,136 @@
 package flouz;
+import java.util.ArrayList;
+import java.util.List;
 import net.minecraft.client.gui.Click;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.widget.TextFieldWidget;
 import net.minecraft.text.Text;
 import net.minecraft.util.math.Vec3d;
+import org.lwjgl.glfw.GLFW;
+import static flouz.Ui.*;
 public class Menu extends Screen {
-  private static final String[] TABS = {"Визуалы", "Метки", "Рука"};
-  private static final String[] AXES = {"Вправо", "Вверх", "Ближе", "Размер"};
-  private static int tab = 0;
+  private static final String[] CATS = {"Визуал", "Интерфейс", "Утилиты"};
+  private static final String[][] MODES = {{"Обычный", "Крутой", "Толчок", "Волчок"}, {"Красный", "Фиолет", "Синий", "Зелёный"}};
+  private static int cat = 0;
+  private record Hit(int x, int y, int w, int h, Runnable run) {}
+  private final List<Hit> hits = new ArrayList<>();
   private TextFieldWidget field;
-  private String message = "Напиши X Y Z";
+  private int scroll, max, slide = -1;
+  private Mod slideMod;
   Menu() { super(Text.literal("flouzvisual")); }
-  private int left() { return width / 2 - 160; }
-  private int top() { return height / 2 - 90; }
+  private int left() { return width / 2 - 200; }
+  private int top() { return height / 2 - 120; }
   @Override protected void init() {
-    field = new TextFieldWidget(textRenderer, left() + 90, top() + 30, 220, 20, Text.literal("XYZ"));
-    field.visible = tab == 1;
+    field = new TextFieldWidget(textRenderer, left() + 108, top() + 212, 140, 18, Text.literal("X Y Z"));
     addDrawableChild(field);
   }
-  // одна и та же разметка для рисования и для нажатий
-  private void layout(DrawContext c, double mx, double my) {
-    int x = left(), y = top();
-    for (int i = 0; i < TABS.length; i++) item(c, mx, my, x + 8, y + 30 + i * 24, 70, TABS[i], tab == i, 100 + i);
-    if (tab == 0) for (int i = 0; i < Visual.NAMES.length; i++)
-      item(c, mx, my, x + 90 + (i % 2) * 112, y + 30 + (i / 2) * 24, 108, Visual.NAMES[i], Visual.ON[i], i);
-    if (tab == 1) {
-      item(c, mx, my, x + 90, y + 56, 108, "Поставить метку", true, 200);
-      item(c, mx, my, x + 202, y + 56, 108, "Убрать все", false, 201);
-    }
-    if (tab == 2) {
-      for (int i = 0; i < 4; i++) {
-        item(c, mx, my, x + 90, y + 30 + i * 24, 40, "-", false, 300 + i);
-        item(c, mx, my, x + 134, y + 30 + i * 24, 132, AXES[i] + ": " + Visual.HAND[i], false, -1);
-        item(c, mx, my, x + 270, y + 30 + i * 24, 40, "+", false, 310 + i);
-      }
-      item(c, mx, my, x + 90, y + 126, 220, "Удар: " + Visual.SWINGS[Visual.swing], true, 400);
-      item(c, mx, my, x + 90, y + 150, 220, "Своя рука", Visual.ON[8], 8);
-    }
-  }
-  private int clicked = -1;
-  private void item(DrawContext c, double mx, double my, int x, int y, int w, String text, boolean on, int id) {
-    boolean over = mx >= x && my >= y && mx < x + w && my < y + 20;
-    if (c == null) {
-      if (over) clicked = id;
-      return;
-    }
-    c.fill(x, y, x + w, y + 20, on ? Visual.ACCENT : over ? 0xFF2A2A3A : 0xFF1A1A24);
-    c.drawCenteredTextWithShadow(textRenderer, text, x + w / 2, y + 6, Visual.WHITE);
-  }
-  @Override public boolean mouseClicked(Click click, boolean doubled) {
-    clicked = -1;
-    layout(null, click.x(), click.y());
-    int id = clicked;
-    if (id < 0) return super.mouseClicked(click, doubled);
-    if (id < 9) Visual.ON[id] = !Visual.ON[id];
-    else if (id < 200) { tab = id - 100; field.visible = tab == 1; }
-    else if (id == 200) mark();
-    else if (id == 201) Visual.MARKS.clear();
-    else if (id < 400) {
-      int axis = id % 10, step = axis == 3 ? 10 : 1, sign = id >= 310 ? 1 : -1;
-      Visual.HAND[axis] = Math.max(axis == 3 ? 20 : -20, Math.min(axis == 3 ? 200 : 20, Visual.HAND[axis] + sign * step));
-      Visual.ON[8] = true;
-    } else Visual.swing = (Visual.swing + 1) % Visual.SWINGS.length;
-    Config.save();
-    return true;
-  }
-  private void mark() {
-    try {
-      String[] p = field.getText().trim().split("[\\s,;]+");
-      if (p.length != 3) throw new NumberFormatException();
-      Visual.MARKS.add(new Vec3d(Integer.parseInt(p[0]) + 0.5, Integer.parseInt(p[1]) + 0.5, Integer.parseInt(p[2]) + 0.5));
-      message = "Метка поставлена";
-    } catch (NumberFormatException e) {
-      message = "Нужно три числа: 100 64 -250";
-    }
+  private void toggle(DrawContext c, int x, int y, boolean on) {
+    round(c, x, y, 20, 10, 5, on ? accent() : 0xFF3A403D);
+    round(c, x + (on ? 11 : 1), y + 1, 8, 8, 4, WHITE);
   }
   @Override public void render(DrawContext c, int mx, int my, float delta) {
-    c.fill(left(), top(), left() + 320, top() + 180, 0xE80C0C12);
-    c.drawTextWithShadow(textRenderer, "flouzvisual", left() + 10, top() + 10, Visual.ACCENT);
-    c.drawTextWithShadow(textRenderer, "T: двигать элементы", left() + 190, top() + 10, 0xFF888899);
-    layout(c, mx, my);
-    if (tab == 1) c.drawTextWithShadow(textRenderer, message, left() + 90, top() + 84, Visual.WHITE);
+    hits.clear();
+    int x = left(), y = top();
+    round(c, x, y, 400, 240, 10, PANEL);
+    round(c, x + 8, y + 8, 86, 30, 6, CARD);
+    text(c, "flouzvisual", x + 16, y + 13, accent());
+    text(c, "версия 4", x + 16, y + 24, GRAY);
+    for (int i = 0; i < CATS.length; i++) {
+      final int n = i;
+      int by = y + 48 + i * 24;
+      if (cat == i) round(c, x + 8, by, 86, 20, 6, accent());
+      text(c, CATS[i], x + 18, by + 6, cat == i ? WHITE : GRAY);
+      hits.add(new Hit(x + 8, by, 86, 20, () -> { cat = n; scroll = 0; }));
+    }
+    text(c, "T: двигать", x + 16, y + 222, GRAY);
+    boolean marks = cat == 2;
+    field.visible = marks;
+    int bottom = marks ? y + 206 : y + 232;
+    if (slide >= 0 && GLFW.glfwGetMouseButton(client.getWindow().getHandle(), 0) == GLFW.GLFW_PRESS) {
+      float part = Math.max(0, Math.min(1, (mx - slideX) / 60f));
+      slideMod.val[slide] = Math.round(slideMod.min[slide] + part * (slideMod.max[slide] - slideMod.min[slide]));
+    } else if (slide >= 0) {
+      slide = -1;
+      Config.save();
+    }
+    c.enableScissor(x + 100, y + 8, x + 394, bottom);
+    int[] col = {y + 8 - scroll, y + 8 - scroll};
+    for (Mod m : Visual.MODS) {
+      if (m.cat != cat) continue;
+      int k = col[0] <= col[1] ? 0 : 1;
+      int cx = x + 102 + k * 146, cy = col[k], ch = 32 + m.val.length * 16;
+      round(c, cx, cy, 142, ch, 7, CARD);
+      round(c, cx + 7, cy + 11, 7, 7, 3, m.on ? accent() : GRAY);
+      text(c, m.name, cx + 19, cy + 6, m.on ? WHITE : GRAY);
+      c.getMatrices().pushMatrix();
+      c.getMatrices().translate(cx + 19, cy + 18);
+      c.getMatrices().scale(0.75f, 0.75f);
+      text(c, m.desc, 0, 0, GRAY);
+      c.getMatrices().popMatrix();
+      if (m != Visual.THEME) {
+        toggle(c, cx + 116, cy + 6, m.on);
+        add(cx, cy, 142, 28, bottom, () -> m.on = !m.on);
+      }
+      for (int i = 0; i < m.val.length; i++) {
+        final int n = i;
+        int ry = cy + 30 + i * 16;
+        text(c, m.sn[i], cx + 8, ry + 3, WHITE);
+        boolean mode = m.sn[i].equals("Удар") || m.sn[i].equals("Цвет");
+        if (mode) {
+          String s = MODES[m.sn[i].equals("Удар") ? 0 : 1][m.val[i]];
+          round(c, cx + 134 - width(s) - 8, ry, width(s) + 8, 13, 4, 0xFF3A2428);
+          text(c, s, cx + 134 - width(s) - 4, ry + 3, accent());
+          add(cx, ry, 142, 15, bottom, () -> m.val[n] = (m.val[n] + 1) % 4);
+        } else {
+          int sx = cx + 74, fill = 60 * (m.val[i] - m.min[i]) / (m.max[i] - m.min[i]);
+          String v = String.valueOf(m.val[i]);
+          text(c, v, sx - 5 - width(v), ry + 3, GRAY);
+          round(c, sx, ry + 5, 60, 3, 1, LINE);
+          round(c, sx, ry + 5, Math.max(2, fill), 3, 1, accent());
+          round(c, sx + fill - 3, ry + 3, 7, 7, 3, WHITE);
+          add(sx - 3, ry, 68, 14, bottom, () -> { slideMod = m; slide = n; slideX = sx; });
+        }
+      }
+      col[k] += ch + 4;
+    }
+    c.disableScissor();
+    max = Math.max(0, Math.max(col[0], col[1]) + scroll - bottom);
+    if (marks) {
+      button(c, x + 252, y + 212, 70, "Поставить", () -> {
+        String[] p = field.getText().trim().split("[\\s,;]+");
+        try {
+          Visual.MARKS.add(new Vec3d(Integer.parseInt(p[0]) + 0.5, Integer.parseInt(p[1]) + 0.5, Integer.parseInt(p[2]) + 0.5));
+        } catch (RuntimeException e) {
+          field.setText("");
+        }
+      });
+      button(c, x + 326, y + 212, 66, "Убрать все", Visual.MARKS::clear);
+    }
     super.render(c, mx, my, delta);
+  }
+  private int slideX;
+  private void add(int x, int y, int w, int h, int bottom, Runnable r) {
+    if (y + h <= bottom && y >= top()) hits.add(new Hit(x, y, w, h, r));
+  }
+  private void button(DrawContext c, int x, int y, int w, String s, Runnable r) {
+    round(c, x, y, w, 18, 5, accent());
+    text(c, s, x + (w - width(s)) / 2, y + 5, WHITE);
+    hits.add(new Hit(x, y, w, 18, r));
+  }
+  @Override public boolean mouseClicked(Click click, boolean doubled) {
+    for (int i = hits.size() - 1; i >= 0; i--) {
+      Hit h = hits.get(i);
+      if (click.x() >= h.x && click.y() >= h.y && click.x() < h.x + h.w && click.y() < h.y + h.h) {
+        h.run.run();
+        Config.save();
+        return true;
+      }
+    }
+    return super.mouseClicked(click, doubled);
+  }
+  @Override public boolean mouseScrolled(double mx, double my, double horizontal, double vertical) {
+    scroll = Math.max(0, Math.min(max, scroll - (int) (vertical * 18)));
+    return true;
   }
 }
