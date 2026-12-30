@@ -15,13 +15,25 @@ public class Ui {
   static void text(DrawContext d, String s, int x, int y, int color) {
     d.drawText(MinecraftClient.getInstance().textRenderer, t(s), x, y, color, false);
   }
-  // прямоугольник со скруглёнными углами
+  // сглаженные углы: рисуем в пикселях экрана, край с полупрозрачностью
   static void round(DrawContext d, int x, int y, int w, int h, int r, int color) {
+    int k = (int) MinecraftClient.getInstance().getWindow().getScaleFactor();
+    d.getMatrices().pushMatrix();
+    d.getMatrices().scale(1f / k, 1f / k);
+    x *= k; y *= k; w *= k; h *= k; r = Math.min(r * k, Math.min(w, h) / 2);
     for (int i = 0; i < r; i++) {
-      int cut = r - (int) Math.round(Math.sqrt(r * r - (r - i - 0.5) * (r - i - 0.5)));
-      d.fill(x + cut, y + i, x + w - cut, y + i + 1, color);
-      d.fill(x + cut, y + h - i - 1, x + w - cut, y + h - i, color);
+      double cut = r - Math.sqrt(r * r - (r - i - 0.5) * (r - i - 0.5));
+      int full = (int) Math.ceil(cut);
+      int edge = ((int) ((color >>> 24) * (full - cut)) << 24) | (color & 0xFFFFFF);
+      for (int row : new int[] {y + i, y + h - i - 1}) {
+        d.fill(x + full, row, x + w - full, row + 1, color);
+        if (full > 0 && (edge >>> 24) > 0) {
+          d.fill(x + full - 1, row, x + full, row + 1, edge);
+          d.fill(x + w - full, row, x + w - full + 1, row + 1, edge);
+        }
+      }
     }
     d.fill(x, y + r, x + w, y + h - r, color);
+    d.getMatrices().popMatrix();
   }
 }

@@ -10,12 +10,12 @@ import net.minecraft.util.math.Vec3d;
 import org.lwjgl.glfw.GLFW;
 import static flouz.Ui.*;
 public class Menu extends Screen {
-  private static final String[] CATS = {"Визуал", "Интерфейс", "Утилиты"};
+  private static final String[] CATS = {"Визуал", "HUD", "Утилиты", "PvP", "Метки"};
   private static final String[][] MODES = {{"Обычный", "Крутой", "Толчок", "Волчок"}, {"Красный", "Фиолет", "Синий", "Зелёный"}};
   private static int cat = 0;
   private record Hit(int x, int y, int w, int h, Runnable run) {}
   private final List<Hit> hits = new ArrayList<>();
-  private TextFieldWidget field;
+  private TextFieldWidget field, pass;
   private int scroll, max, slide = -1;
   private Mod slideMod;
   Menu() { super(Text.literal("flouzvisual")); }
@@ -24,6 +24,9 @@ public class Menu extends Screen {
   @Override protected void init() {
     field = new TextFieldWidget(textRenderer, left() + 108, top() + 212, 140, 18, Text.literal("X Y Z"));
     addDrawableChild(field);
+    pass = new TextFieldWidget(textRenderer, left() + 108, top() + 212, 180, 18, Text.literal("пароль"));
+    pass.setMaxLength(64);
+    addDrawableChild(pass);
   }
   private void toggle(DrawContext c, int x, int y, boolean on) {
     round(c, x, y, 20, 10, 5, on ? accent() : 0xFF3A403D);
@@ -35,7 +38,7 @@ public class Menu extends Screen {
     round(c, x, y, 400, 240, 10, PANEL);
     round(c, x + 8, y + 8, 86, 30, 6, CARD);
     text(c, "flouzvisual", x + 16, y + 13, accent());
-    text(c, "версия 4", x + 16, y + 24, GRAY);
+    text(c, "версия 5", x + 16, y + 24, GRAY);
     for (int i = 0; i < CATS.length; i++) {
       final int n = i;
       int by = y + 48 + i * 24;
@@ -44,9 +47,10 @@ public class Menu extends Screen {
       hits.add(new Hit(x + 8, by, 86, 20, () -> { cat = n; scroll = 0; }));
     }
     text(c, "T: двигать", x + 16, y + 222, GRAY);
-    boolean marks = cat == 2;
+    boolean marks = cat == 4;
+    pass.visible = cat == 2;
     field.visible = marks;
-    int bottom = marks ? y + 206 : y + 232;
+    int bottom = marks || cat == 2 ? y + 206 : y + 232;
     if (slide >= 0 && GLFW.glfwGetMouseButton(client.getWindow().getHandle(), 0) == GLFW.GLFW_PRESS) {
       float part = Math.max(0, Math.min(1, (mx - slideX) / 60f));
       slideMod.val[slide] = Math.round(slideMod.min[slide] + part * (slideMod.max[slide] - slideMod.min[slide]));
@@ -59,7 +63,7 @@ public class Menu extends Screen {
     for (Mod m : Visual.MODS) {
       if (m.cat != cat) continue;
       int k = col[0] <= col[1] ? 0 : 1;
-      int cx = x + 102 + k * 146, cy = col[k], ch = 32 + m.val.length * 16;
+      int cx = x + 102 + k * 146, cy = col[k], ch = 32 + (m.open ? m.val.length * 16 : 0);
       round(c, cx, cy, 142, ch, 7, CARD);
       round(c, cx + 7, cy + 11, 7, 7, 3, m.on ? accent() : GRAY);
       text(c, m.name, cx + 19, cy + 6, m.on ? WHITE : GRAY);
@@ -68,11 +72,16 @@ public class Menu extends Screen {
       c.getMatrices().scale(0.75f, 0.75f);
       text(c, m.desc, 0, 0, GRAY);
       c.getMatrices().popMatrix();
+      if (m.val.length > 0) {
+        text(c, m.open ? "▲" : "▼", cx + 103, cy + 7, GRAY);
+        add(cx + 98, cy, 17, 28, bottom, () -> m.open = !m.open);
+      }
       if (m != Visual.THEME) {
         toggle(c, cx + 116, cy + 6, m.on);
-        add(cx, cy, 142, 28, bottom, () -> m.on = !m.on);
+        add(cx, cy, 98, 28, bottom, () -> m.on = !m.on);
+        add(cx + 115, cy, 27, 28, bottom, () -> m.on = !m.on);
       }
-      for (int i = 0; i < m.val.length; i++) {
+      for (int i = 0; i < (m.open ? m.val.length : 0); i++) {
         final int n = i;
         int ry = cy + 30 + i * 16;
         text(c, m.sn[i], cx + 8, ry + 3, WHITE);
@@ -107,6 +116,10 @@ public class Menu extends Screen {
       });
       button(c, x + 326, y + 212, 66, "Убрать все", Visual.MARKS::clear);
     }
+    if (cat == 2) button(c, x + 294, y + 212, 98, "Сохранить пароль", () -> {
+      Config.password(pass.getText().trim());
+      pass.setText("");
+    });
     super.render(c, mx, my, delta);
   }
   private int slideX;

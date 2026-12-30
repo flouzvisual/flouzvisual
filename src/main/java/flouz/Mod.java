@@ -2,7 +2,8 @@ package flouz;
 public class Mod {
   public final String name, desc;
   public final int cat, w, h;
-  public boolean on;
+  public boolean on, open;
+  public int size = 100;
   public int x, y;
   public final String[] sn;
   public final int[] val, min, max;
